@@ -1,34 +1,45 @@
-# Kaggle 歌曲 BPM 预测
+**English** · [简体中文](README_CN.md)
 
-用 9 项音频特征估计歌曲每分钟的节拍数。这个项目研究一个实际问题：当模型之间的 RMSE 差距只有千分之一时，怎样判断一次改进是否值得保留？
+# Predicting song tempo from nine audio features
 
-[可运行 Notebook](notebooks/bpm.ipynb) · [实验索引](results/README.md) · [提交记录](submissions/README.md) · [Kaggle 社区赛](https://www.kaggle.com/competitions/predicting-the-beats-per-minute-of-songs)
+A residual model improved local RMSE in **all 10 validation folds** across two splits. On the [Kaggle public leaderboard](https://www.kaggle.com/competitions/predicting-the-beats-per-minute-of-songs/leaderboard), the original ensemble still scored best among the three submissions. This project examines how much confidence to place in a gain of less than 0.001 BPM.
 
-## 主要发现
+[Executed notebook](notebooks/bpm.ipynb) · [Experiment index](results/README.md) · [Submission history](submissions/README.md) · [Competition](https://www.kaggle.com/competitions/predicting-the-beats-per-minute-of-songs)
 
-在同一套五折划分下，残差树把训练折均值基线的整体 RMSE 从 **26.468078** 降至 **26.457492**，相对改善约 **0.040%**。公开榜上，三个已提交版本中表现最好的是 v2。两个评估使用不同的样本，应在同一列内比较。
+## Results
 
-| 方案 | 整体 OOF RMSE ↓ | 历史 Public RMSE ↓ |
+Lower root mean squared error (RMSE) is better. Compare scores within each column because the two evaluations use different songs.
+
+| Model | Pooled out-of-fold RMSE, seed 42 | Public RMSE |
 |---|---:|---:|
-| 训练折均值 | 26.468078 | — |
-| v2 · 四模型加权 | 26.458494 | **26.3853047973** |
-| v3 · 调整 LightGBM | 26.458215 | 26.3856591915 |
-| Residual · v3 加残差树 | **26.457492** | 26.3858536632 |
+| Training-fold mean | 26.468078 | — |
+| v2 · Weighted ensemble | 26.458494 | **26.3853047973** |
+| v3 · Regularized LightGBM in the ensemble | 26.458215 | 26.3856591915 |
+| Residual · v3 plus a shallow tree model | **26.457492** | 26.3858536632 |
 
-![相对训练折均值的 RMSE 降幅，条形越长表示改善越大](docs/model_progress.png)
+The best local model reduced RMSE by 0.010586 BPM, about **0.040%** relative to predicting the training-fold mean. The chart shows the size of that gain at each stage.
 
-### 哪些实验改变了判断？
+![Reduction in pooled RMSE relative to the training-fold mean. Longer bars indicate larger gains.](docs/model_progress.png)
 
-1. **频次编码**。对每个原始值统计它在训练折内出现的比例，未见值记零。直方图梯度提升模型加入这九列后，在五折中都降低了误差。
-2. **模型融合**。v2 对 HistGradientBoosting 和 LightGBM 各赋 35% 权重，对 CatBoost 和 XGBoost 各赋 15%。v3 仅调整 LightGBM 的学习率、轮数、叶节点最小样本量和 L2。详见[版本核对](cv_report.md)。
-3. **残差学习**。外层训练集内部再分三折，用内层折外预测生成残差标签。第二层浅树学习纠正 v3 的误差。两套划分共十折均有改善，[Ridge 修正](residual_report.md)没有同样的效果。
-4. **排名反转**。在约 34,944 首歌的配对重采样中，完整重现公开榜排序的频率为 5.1% 和 7.4%。这是固定预测下的[抽样敏感性分析](bootstrap_report.md)。两套划分复用同一批歌曲，多次试验也使用过相同折，不能据此预测私榜名次。
+## What changed the predictions?
 
-## 从零复现
+1. **Frequency encoding.** For each feature, count how often each value appears in the training fold and divide by the fold size. Unseen values receive zero. Adding these nine columns reduced the histogram gradient boosting model’s error in [all five folds](results/feature_results.csv).
+2. **Ensembling.** In v2, HistGradientBoosting and LightGBM each carry 35% of the weight. CatBoost and XGBoost each carry 15%. In v3, only LightGBM changes, with a lower learning rate, more trees, larger minimum leaf size and stronger L2 regularization. See the [version comparison](cv_report.md).
+3. **Residual learning.** Within each outer training fold, three inner folds generate predictions for songs held out of the inner fit. A shallow boosting model then learns to predict the difference between the observed BPM and those predictions. It improved on v3 across both [split 42](results/residual_results.csv) and [split 137](results/residual_results_137.csv). A Ridge correction failed to improve pooled RMSE on either split.
 
-在 Apple Silicon Mac、Python 3.12、CPU 环境验证。先从[比赛数据页](https://www.kaggle.com/competitions/predicting-the-beats-per-minute-of-songs/data)取得文件。将 train.csv、test.csv 和 sample_submission.csv 一起放在根目录，或一起放入 data/。只要存在 data/，脚本就优先使用该目录。训练集 524,164 行，测试集 174,722 行。目标列为 BeatsPerMinute，id 仅用于对齐。
+### How unusual was the ranking reversal?
 
-在项目根目录执行以下命令。已有本项目 .venv 时可以跳过第一行。
+A [paired bootstrap](bootstrap_report.md) sampled 34,944 songs with replacement per draw, roughly the size of the public evaluation set. All three models were scored on the same songs in each draw. Across 1,000 draws per split, the exact public ordering appeared **5.1%** and **7.4%** of the time.
+
+These frequencies describe sampling variability with predictions held fixed. Both splits reuse the same songs, and earlier experiments informed model selection. The simulation cannot establish why the ranking reversed or predict the private leaderboard.
+
+## Reproduce the comparison
+
+Tested on an Apple Silicon Mac with Python 3.12 and CPU training. Download the [competition data](https://www.kaggle.com/competitions/predicting-the-beats-per-minute-of-songs/data). Put `train.csv`, `test.csv` and `sample_submission.csv` together in the repository root or in `data/`. If the directory exists, the scripts use it first.
+
+The training set contains 524,164 rows and the test set contains 174,722. The target is `BeatsPerMinute`. The scripts use `id` only to align rows.
+
+Run these commands from the repository root. Skip the first line if the project environment already exists.
 
 ```bash
 python3.12 -m venv .venv
@@ -36,9 +47,9 @@ python3.12 -m venv .venv
 sh run_notebook.sh
 ```
 
-这条路径只需要原始 CSV 和项目代码。它执行并保存 Notebook，重训均值基线、v2、v3 和残差树，输出逐折及整体 RMSE，不读历史预测，不生成提交。默认命令使用项目虚拟环境及 macOS OpenMP 库路径。也可在编辑器中选用相同内核运行。
+The command runs and saves the notebook, fitting the baseline, v2, v3 and residual correction from the CSV files. It prints per-fold and pooled scores without reading saved predictions or writing submissions. The launcher configures the macOS OpenMP library path. The notebook commentary and detailed reports are in Chinese.
 
-### 快速探索与完整实验
+### Explore the data and rebuild the chart
 
 ```bash
 .venv/bin/python eda.py
@@ -46,15 +57,15 @@ sh run_notebook.sh
 .venv/bin/python scripts/chart.py
 ```
 
-前两条分别生成 [EDA 报告](eda/report.html) 和根目录的五折基准成绩。第三条从 results/ 的历史快照重建上图。图中整体 RMSE 按各折样本数加权平均平方误差后开方，与部分早期脚本直接报告的折均值略有不同。
+The first two commands generate the [exploratory report](eda/report.html) and five-fold baseline scores. Open the HTML locally to view the charts. The last command rebuilds the figure from the archived results. Pooled RMSE takes the square root after averaging squared errors across all held-out rows, so it differs slightly from the mean of fold RMSEs in some early reports.
 
-| 路径 | 用途 |
+| Location | Contents |
 |---|---|
-| notebooks/ | 可执行的完整案例 |
-| scripts/ | 笔记本执行器与图表生成器 |
-| results/ | 20 张聚合结果表的历史快照与实验导航 |
-| docs/、eda/ | 对比图、探索报告与分箱明细 |
-| submissions/ | 本地提交文件清单、分数及指纹 |
-| 根目录 | 既有训练和验证入口、实验报告及运行产物，保留原相对路径 |
+| `notebooks/` | Executed end-to-end analysis |
+| `scripts/` | Notebook runner and chart generator |
+| `results/` | Experiment index and 20 aggregate result tables |
+| `docs/` and `eda/` | Model comparison, exploratory report and bin statistics |
+| `submissions/` | Historical scores and file checksums |
+| Repository root | Training scripts, validation entry points and reports |
 
-原始数据、逐行预测和提交 CSV 均留在本地。旧训练入口可能覆盖同名输出，详见[提交清单](submissions/README.md)。本项目没有自动提交步骤。
+Raw data, individual predictions and submission CSVs stay local. Some older training scripts can overwrite existing outputs. Check the [submission notes](submissions/README.md) before rerunning them. No script submits to Kaggle automatically.
